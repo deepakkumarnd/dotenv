@@ -50,3 +50,7 @@ if command -v rbenv > /dev/null 2>&1; then
 else
   print_error_message "Command not found rbenv"
 fi
+
+
+alias claude-work='CLAUDE_CONFIG_DIR=$HOME/.claude command claude'
+alias claude-personal='CLAUDE_CONFIG_DIR=$HOME/.claude-personal command claude'
