@@ -74,6 +74,13 @@ module Jarvis
     end
 
     desc "hello", "Say hello to Jarvis"
+    long_desc <<~LONGDESC
+      Print a greeting and show a short demo progress bar (about 5 seconds).
+      Handy for checking that Jarvis and its gems are installed and working.
+
+      Example:
+        $ jarvis hello
+    LONGDESC
     def hello
       print_line "Hello! Jarvis at your service. Need some help? Just call help.", :yellow
       progress = ProgressBar.create
@@ -81,6 +88,21 @@ module Jarvis
     end
 
     desc "servers", "List servers"
+    long_desc <<~LONGDESC
+      Print a table of the servers known to Jarvis, with their names and IPs.
+
+      Servers are read from the `servers` map in config.yml (in the Jarvis
+      root directory), for example:
+
+        servers:
+          web1: 10.0.0.11
+          db1:  10.0.0.21
+
+      The names in this table are what `jarvis ssh` and `jarvis sftp` accept.
+
+      Example:
+        $ jarvis servers
+    LONGDESC
     def servers
       require 'terminal-table'
       rows = Jarvis.config['servers'].to_a
@@ -90,16 +112,67 @@ module Jarvis
     end
 
     desc "ssh SERVER [USER]", "SSH to a server (default user: dev)"
+    long_desc <<~LONGDESC
+      Open an SSH session to a server listed in config.yml.
+
+      Arguments:
+        SERVER   Server name from the `servers` map in config.yml
+                 (run `jarvis servers` to see them)
+        USER     Remote user to log in as (default: dev)
+
+      Jarvis looks up the server's IP, prints the command it runs together
+      with the `dev_password` value from config.yml, then runs
+      `ssh USER@IP`. If SERVER is not in config.yml, Jarvis exits with
+      status 1.
+
+      Examples:
+        $ jarvis ssh web1              # ssh dev@<web1 ip>
+        $ jarvis ssh web1 root         # ssh root@<web1 ip>
+    LONGDESC
     def ssh(server, user='dev')
       run_secure_connect_command("ssh", server, user)
     end
 
     desc "sftp SERVER [USER]", "SFTP to a server (default user: dev)"
+    long_desc <<~LONGDESC
+      Open an SFTP session to a server listed in config.yml.
+
+      Arguments:
+        SERVER   Server name from the `servers` map in config.yml
+                 (run `jarvis servers` to see them)
+        USER     Remote user to log in as (default: dev)
+
+      Works like `jarvis ssh`: Jarvis looks up the IP, prints the command
+      with the `dev_password` value from config.yml, then runs
+      `sftp USER@IP`. If SERVER is not in config.yml, Jarvis exits with
+      status 1.
+
+      Examples:
+        $ jarvis sftp web1             # sftp dev@<web1 ip>
+        $ jarvis sftp db1 deploy       # sftp deploy@<db1 ip>
+    LONGDESC
     def sftp(server, user='dev')
       run_secure_connect_command("sftp", server, user)
     end
 
     desc "start SERVICE", "Start a service (server, mongodb, redis, vm)"
+    long_desc <<~LONGDESC
+      Start a local service. SERVICE is one of:
+
+        server        Static HTTP server for the current directory on
+                      port 5000 (ruby -run -e httpd -- -p 5000 .)
+        mongodb       MongoDB daemon in the background, with journaling
+                      and logging to /dev/null
+        redis         Redis using ~/.env/conf/redis.conf
+        vm, tm        The `turingmachine` VirtualBox VM, headless
+
+      Any other name prints a message and does nothing.
+
+      Examples:
+        $ jarvis start server          # then open http://localhost:5000
+        $ jarvis start redis
+        $ jarvis start vm
+    LONGDESC
     def start(name)
       case name
       when 'server' then
@@ -127,12 +200,42 @@ module Jarvis
     end
 
     desc "scan HOSTNAME [RANGE]", "Scan a host or subnet with nmap"
+    long_desc <<~LONGDESC
+      Ping-scan a host or subnet with nmap to see which hosts are up
+      (runs `nmap -n -sP HOSTNAME/RANGE`; no port scan, no DNS lookup).
+
+      Arguments:
+        HOSTNAME   Host or network address, e.g. 192.168.1.0
+        RANGE      CIDR prefix length, e.g. 24 for a /24 subnet
+                   (default: 0)
+
+      Warning: RANGE defaults to 0, which means HOSTNAME/0, the entire
+      IPv4 address space. Always pass a RANGE: 32 for a single host,
+      24 for a typical home or office subnet.
+
+      Requires nmap to be installed.
+
+      Examples:
+        $ jarvis scan 192.168.1.0 24   # scan 192.168.1.0-255
+        $ jarvis scan 10.0.0.5 32      # check a single host
+    LONGDESC
     def scan(hostname, range=0)
       command = "nmap -n -sP #{hostname}/#{range}"
       system(command)
     end
 
     desc "commits", "View commit histogram by date"
+    long_desc <<~LONGDESC
+      Show how many commits were made on each day in the git repository
+      in the current directory, as a text histogram.
+
+      The highest daily count is printed first, then one line per day:
+      date, count and a bar scaled to the busiest day. Must be run
+      inside a git repository.
+
+      Example:
+        $ cd ~/projects/my-app && jarvis commits
+    LONGDESC
     def commits
       command = 'git log --date=short | grep Date: | cut -d " " -f4 | uniq -c'
       result = IO.popen(command).read
@@ -148,6 +251,18 @@ module Jarvis
     end
 
     desc "authors_commits", "View commit histogram by author"
+    long_desc <<~LONGDESC
+      Show how many commits each author has made in the git repository
+      in the current directory, as a text histogram.
+
+      Authors are identified by the part of their commit email before the
+      @, turned into a readable name (e.g. john.doe@x.com becomes
+      "John Doe"). Each line shows the name, the count and a bar scaled to
+      the most active author. Must be run inside a git repository.
+
+      Example:
+        $ cd ~/projects/my-app && jarvis authors_commits
+    LONGDESC
     def authors_commits
       command = 'git log | grep Author: |  cut -d "<" -f2 | cut -d "@" -f1 | sort | uniq -c'
       result = IO.popen(command).read
