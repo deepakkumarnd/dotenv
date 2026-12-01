@@ -58,6 +58,16 @@ module Jarvis
       @config ||= YAML.load(File.read(File.join(JARVIS_ROOT, "config.yml")))
     end
 
+    # Thor 0.19 re-wraps long_desc and collapses whitespace; print it verbatim
+    # so aligned tables and examples in command help stay readable.
+    def self.command_help(shell, command_name)
+      def shell.print_wrapped(message, options = {})
+        indent = " " * options.fetch(:indent, 0)
+        stdout.puts message.lines.map { |l| l.strip.empty? ? "" : indent + l.rstrip }.join("\n")
+      end
+      super
+    end
+
     no_commands do
       include OutputHelpers
       include CommandHelpers
@@ -152,6 +162,52 @@ module Jarvis
         label, count = line.split.reverse
         print_line histogram(to_name.call(label).ljust(30), count.to_i, max), :cyan
       end
+    end
+
+    desc "key", "Generate a random key (default length: 16, letters + digits)"
+    long_desc <<~LONGDESC
+      Generate a cryptographically secure random key using Ruby's SecureRandom.
+      The key is printed to stdout, so it can be piped or captured.
+
+      Character sets:
+        (default)                 a-z A-Z 0-9
+        -a, --only-ascii          a-z A-Z only (no digits)
+        -s, --with-special-char   adds !@#$%^&*()-_=+[]{};:,.<>?/~
+
+      --only-ascii and --with-special-char can be combined to get letters
+      plus special characters, without digits.
+
+      Examples:
+        $ jarvis key                   # 16 chars, letters + digits
+        $ jarvis key -l 32             # 32 chars, letters + digits
+        $ jarvis key --only-ascii      # 16 chars, letters only
+        $ jarvis key -s                # letters, digits and special chars
+        $ jarvis key -l 24 -a -s       # 24 chars, letters + special chars
+        $ jarvis key | pbcopy          # copy a key to the clipboard
+
+      Length must be a positive integer; otherwise Jarvis exits with status 1.
+    LONGDESC
+    method_option :length, aliases: "-l", type: :numeric, default: 16, desc: "Length of the key"
+    method_option :only_ascii, aliases: "-a", type: :boolean, default: false, desc: "Use only ASCII letters (a-z, A-Z), no digits"
+    method_option :with_special_char, aliases: "-s", type: :boolean, default: false, desc: "Include special characters (!@#$%^&* etc.)"
+    def key
+      require 'securerandom'
+
+      length = options[:length].to_i
+      if length <= 0
+        print_error "Length must be a positive number"
+        exit(1)
+      end
+
+      letters  = [*'a'..'z', *'A'..'Z']
+      digits   = [*'0'..'9']
+      specials = "!@#$%^&*()-_=+[]{};:,.<>?/~".chars
+
+      charset = options[:only_ascii] ? letters : letters + digits
+      charset += specials if options[:with_special_char]
+
+      key = Array.new(length) { charset[SecureRandom.random_number(charset.size)] }.join
+      puts key
     end
   end
 end
