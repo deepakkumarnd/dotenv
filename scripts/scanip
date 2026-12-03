@@ -1,0 +1,12 @@
+#!/bin/bash
+# Aggressive nmap scan (OS/version detection, scripts, traceroute) without host discovery.
+# Usage: scanip HOST [extra nmap args]
+if ! command -v nmap >/dev/null 2>&1; then
+  echo "nmap not found. Install it: brew install nmap (macOS) or sudo apt-get install nmap (Linux)" >&2
+  exit 1
+fi
+if [ $# -lt 1 ]; then
+  echo "Usage: scanip HOST [extra nmap args]" >&2
+  exit 1
+fi
+exec nmap -A -Pn "$@"

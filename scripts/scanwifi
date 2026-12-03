@@ -1,0 +1,21 @@
+#!/bin/bash
+# List nearby Wi-Fi networks.
+case "$(uname -s)" in
+  Darwin)
+    # airport was removed in macOS 14.4; network names show as <redacted>
+    # unless the terminal app has Location Services access.
+    system_profiler SPAirPortDataType | sed -n '/Other Local Wi-Fi Networks/,/^ *$/p'
+    ;;
+  Linux)
+    iface="$(iw dev | awk '$1 == "Interface" { print $2; exit }')"
+    if [ -z "$iface" ]; then
+      echo "No wireless interface found" >&2
+      exit 1
+    fi
+    sudo iw dev "$iface" scan
+    ;;
+  *)
+    echo "scanwifi: unsupported OS $(uname -s)" >&2
+    exit 1
+    ;;
+esac

@@ -44,6 +44,69 @@ module Jarvis
       end
     end
 
+    # Run a shell script from the scripts/ directory, passing its exit status through.
+    def run_script(name, *args)
+      path = File.join(JARVIS_ROOT, "scripts", name)
+      unless File.executable?(path)
+        print_error "Script not found or not executable: #{path}"
+        exit(1)
+      end
+      exit(1) unless system(path, *args)
+    end
+
+    # Run a command, capturing stdout+stderr. Kills it after `timeout` seconds.
+    # Returns [output, success, timed_out].
+    def capture_with_timeout(command, timeout)
+      output = +""
+      reader, writer = IO.pipe
+      pid = Process.spawn(*command, in: File::NULL, out: writer, err: writer, pgroup: true)
+      writer.close
+      timed_out = false
+      deadline = Time.now + timeout
+
+      loop do
+        remaining = deadline - Time.now
+        if remaining <= 0
+          timed_out = true
+          break
+        end
+        break unless IO.select([reader], nil, nil, remaining)
+        chunk = reader.read_nonblock(4096, exception: false)
+        break if chunk.nil?
+        output << chunk unless chunk == :wait_readable
+      end
+
+      if timed_out
+        Process.kill("KILL", -pid) rescue nil
+      end
+      _, status = Process.wait2(pid)
+      reader.close
+      [output, !timed_out && status.success?, timed_out]
+    end
+
+    # Turn nc/telnet error output into a short human-readable reason.
+    def connection_failure_reason(output, timed_out, timeout)
+      case output
+      when /refused/i
+        "connection refused (host is reachable but nothing is listening on that port)"
+      when /not known|nodename nor servname|could not resolve|unknown host|name resolution|no address associated/i
+        "could not resolve host name"
+      when /no route to host/i
+        "no route to host"
+      when /network is unreachable/i
+        "network is unreachable"
+      when /timed out|timeout/i
+        "connection timed out after #{timeout}s (port may be filtered by a firewall)"
+      else
+        if timed_out
+          "connection timed out after #{timeout}s (port may be filtered by a firewall)"
+        else
+          detail = output.strip.lines.last.to_s.strip
+          detail.empty? ? "unknown error" : detail
+        end
+      end
+    end
+
     def histogram(label, n, max=100)
       max = max < 100 ? 100 : max
       count = (n/max.to_f)*100
@@ -54,6 +117,11 @@ module Jarvis
   end
 
   class Jarvis < Thor
+    # Exit with status 1 (not 0) on usage errors such as missing arguments.
+    def self.exit_on_failure?
+      true
+    end
+
     def self.config
       @config ||= YAML.load(File.read(File.join(JARVIS_ROOT, "config.yml")))
     end
@@ -224,6 +292,134 @@ module Jarvis
       system(command)
     end
 
+    desc "list_local_open_ports", "List local ports with open connections (netstat)"
+    long_desc <<~LONGDESC
+      Run scripts/list_local_open_ports, which reads `netstat -n` and prints
+      the unique local port numbers of TCP/UDP connections, sorted.
+
+      Note: the script only keeps ports of 1 to 3 digits, so ports 1000 and
+      above are not shown.
+
+      Example:
+        $ jarvis list_local_open_ports
+    LONGDESC
+    def list_local_open_ports
+      run_script("list_local_open_ports")
+    end
+
+    desc "list_foreign_connected_ips", "List remote addresses this machine is connected to (netstat)"
+    long_desc <<~LONGDESC
+      Run scripts/list_foreign_connected_ips, which reads `netstat -n` and
+      prints the unique foreign (remote) addresses of TCP/UDP connections.
+
+      Example:
+        $ jarvis list_foreign_connected_ips
+    LONGDESC
+    def list_foreign_connected_ips
+      run_script("list_foreign_connected_ips")
+    end
+
+    desc "scanip HOST [NMAP_ARGS...]", "Aggressive nmap scan of a host (nmap -A -Pn)"
+    long_desc <<~LONGDESC
+      Run scripts/scanip, which runs `nmap -A -Pn HOST [NMAP_ARGS...]`:
+      OS and version detection, default scripts and traceroute, skipping
+      host discovery (treats the host as up).
+
+      Any extra arguments after HOST are passed straight to nmap.
+      Requires nmap (brew install nmap / sudo apt-get install nmap).
+
+      For a quick "which hosts are up" ping scan of a subnet, use
+      `jarvis scan` instead.
+
+      Examples:
+        $ jarvis scanip 192.168.1.10
+        $ jarvis scanip example.com -p 80,443
+    LONGDESC
+    def scanip(*args)
+      run_script("scanip", *args)
+    end
+
+    desc "scanwifi", "List nearby Wi-Fi networks"
+    long_desc <<~LONGDESC
+      Run scripts/scanwifi, which lists nearby Wi-Fi networks.
+
+        macOS   system_profiler SPAirPortDataType (Other Local Wi-Fi
+                Networks section). Network names show as <redacted>
+                unless the terminal app has Location Services access.
+        Linux   sudo iw dev <first wireless interface> scan
+
+      Example:
+        $ jarvis scanwifi
+    LONGDESC
+    def scanwifi
+      run_script("scanwifi")
+    end
+
+    desc "telnet HOST PORT", "Check whether a TCP port on a host accepts connections (nc or telnet)"
+    long_desc <<~LONGDESC
+      Try to open a TCP connection to HOST on PORT and report whether it
+      worked. Nothing is sent; the connection is closed straight away.
+
+      Uses nc when it is installed (runs `nc -z -v`), otherwise telnet.
+      If neither is available, Jarvis exits with status 1.
+
+      On failure Jarvis prints the reason, for example:
+        connection refused     host is up, nothing listening on the port
+        timed out              no answer, often a firewall dropping traffic
+        could not resolve      the host name does not exist
+        no route to host       the network path to the host is broken
+
+      Exit status is 0 when the port is reachable, 1 otherwise, so it can
+      be used in scripts.
+
+      Options:
+        -t, --timeout SECONDS  How long to wait for a connection (default: 5)
+
+      Examples:
+        $ jarvis telnet example.com 443
+        $ jarvis telnet 10.0.0.21 5432 -t 2
+    LONGDESC
+    method_option :timeout, aliases: "-t", type: :numeric, default: 5, desc: "Seconds to wait for a connection"
+    def telnet(host, port)
+      unless port =~ /\A\d+\z/ && port.to_i.between?(1, 65535)
+        print_error "Invalid port '#{port}': must be a number between 1 and 65535"
+        exit(1)
+      end
+
+      timeout = options[:timeout].to_i
+      if timeout <= 0
+        print_error "Timeout must be a positive number of seconds"
+        exit(1)
+      end
+
+      tool = %w[nc telnet].find { |t| system("command -v #{t} > /dev/null 2>&1") }
+      if tool.nil?
+        print_error "Neither nc nor telnet is installed. Install one, e.g. brew install telnet / sudo apt-get install netcat-openbsd"
+        exit(1)
+      end
+
+      print_line "Checking #{host}:#{port} using #{tool} (timeout #{timeout}s)...", :yellow
+
+      if tool == "nc"
+        command = ["nc", "-z", "-v", "-w", timeout.to_s]
+        command += ["-G", timeout.to_s] if RUBY_PLATFORM =~ /darwin/ # macOS nc: -G sets the connect timeout
+        command += [host, port]
+        output, success, timed_out = capture_with_timeout(command, timeout + 1)
+      else
+        # telnet is interactive: with stdin at EOF it connects, prints
+        # "Connected to ...", then exits. Exit status is unreliable, so parse output.
+        output, _, timed_out = capture_with_timeout(["telnet", host, port], timeout)
+        success = output =~ /^Connected to /
+      end
+
+      if success
+        print_line "Success: #{host} is accepting connections on port #{port}"
+      else
+        print_error "Failed: cannot connect to #{host} on port #{port}: #{connection_failure_reason(output, timed_out, timeout)}"
+        exit(1)
+      end
+    end
+
     desc "commits", "View commit histogram by date"
     long_desc <<~LONGDESC
       Show how many commits were made on each day in the git repository
@@ -323,6 +519,107 @@ module Jarvis
 
       key = Array.new(length) { charset[SecureRandom.random_number(charset.size)] }.join
       puts key
+    end
+
+    desc "bulk_rename PREFIX FILES...", "Rename files in bulk to PREFIX + sequential number"
+    long_desc <<~LONGDESC
+      Rename a list of files to PREFIX followed by a sequential number,
+      keeping each file's extension and directory. Files are sorted by
+      name before numbering.
+
+      Numbers start at the smallest power of ten that gives every file a
+      number with the same number of digits, so names sort correctly:
+
+        up to 9 files     PREFIX10 .. PREFIX18
+        10 to 99 files    PREFIX100 .. PREFIX198
+        100 to 999 files  PREFIX1000 .. PREFIX1998
+
+      Jarvis checks the whole list first and renames nothing if a file is
+      missing, two files would get the same new name, or a new name already
+      exists (unless that file is itself being renamed). Then it exits with
+      status 1.
+
+      Examples:
+        $ jarvis bulk_rename holiday_ *.jpg     # holiday_10.jpg, holiday_11.jpg, ...
+        $ jarvis bulk_rename img -n *.png       # preview, don't rename
+    LONGDESC
+    method_option :dry_run, aliases: "-n", type: :boolean, default: false, desc: "Show what would be renamed without renaming"
+    def bulk_rename(prefix, *files)
+      if files.empty?
+        print_error "No files given. Usage: jarvis bulk_rename PREFIX FILES..."
+        exit(1)
+      end
+
+      files = files.uniq.sort
+      missing = files.reject { |f| File.file?(f) }
+      unless missing.empty?
+        print_error "Not found or not a regular file: #{missing.join(', ')}"
+        exit(1)
+      end
+
+      base = 10 ** files.size.to_s.length
+
+      plan = files.each_with_index.map do |file, i|
+        target = File.join(File.dirname(file), "#{prefix}#{base + i}#{File.extname(file)}")
+        [file, target.sub(%r{\A\./}, "")]
+      end
+
+      targets = plan.map(&:last)
+      sources = plan.map { |src, _| File.expand_path(src) }
+      dupes = targets.group_by(&:itself).select { |_, v| v.size > 1 }.keys
+      clashes = targets.select { |t| File.exist?(t) && !sources.include?(File.expand_path(t)) }
+      unless dupes.empty? && clashes.empty?
+        print_error "Refusing to rename, these names would collide: #{(dupes + clashes).uniq.join(', ')}"
+        exit(1)
+      end
+
+      plan.each { |src, dst| print_line "#{src} -> #{dst}", options[:dry_run] ? :yellow : :green }
+      return if options[:dry_run]
+
+      # Two passes via temporary names so renames within the list (e.g. a10 -> a11) can't clobber each other.
+      temps = plan.map do |src, _|
+        tmp = File.join(File.dirname(src), ".jarvis_rename_#{Process.pid}_#{File.basename(src)}")
+        File.rename(src, tmp)
+        tmp
+      end
+      temps.zip(plan).each { |tmp, (_, dst)| File.rename(tmp, dst) }
+    end
+
+    desc "gen_rsa_key", "Generate a new RSA SSH key with ssh-keygen"
+    long_desc <<~LONGDESC
+      Generate a new RSA SSH key pair by running
+      `ssh-keygen -t rsa -b BITS -C EMAIL` (plus `-f FILE` when given).
+
+      The email is stored as the key's comment. When --email is not given,
+      Jarvis uses `git config user.email`; if that is empty too, it exits
+      with status 1.
+
+      ssh-keygen asks where to save the key and for a passphrase. If the
+      file already exists it asks before overwriting, but back up ~/.ssh
+      first anyway.
+
+      Examples:
+        $ jarvis gen_rsa_key                          # email from git config
+        $ jarvis gen_rsa_key -e me@example.com
+        $ jarvis gen_rsa_key -b 2048 -f ~/.ssh/id_rsa_work
+    LONGDESC
+    method_option :email, aliases: "-e", type: :string, desc: "Email for the key comment (default: git config user.email)"
+    method_option :bits, aliases: "-b", type: :numeric, default: 4096, desc: "Key size in bits"
+    method_option :file, aliases: "-f", type: :string, desc: "Output key file (ssh-keygen asks if omitted)"
+    def gen_rsa_key
+      email = options[:email] || `git config user.email 2>/dev/null`.strip
+      if email.empty?
+        print_error "No email given and git config user.email is not set. Use --email."
+        exit(1)
+      end
+
+      command = ["ssh-keygen", "-t", "rsa", "-b", options[:bits].to_i.to_s, "-C", email]
+      command += ["-f", File.expand_path(options[:file])] if options[:file]
+
+      print_line "Generating a new RSA key for #{email}", :yellow
+      print_line "Make sure you have a backup of your ~/.ssh folder", :yellow
+      print_line "Running: #{command.join(' ')}"
+      exit(1) unless system(*command)
     end
   end
 end

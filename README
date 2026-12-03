@@ -1,3 +1,19 @@
 - My work environment setup
 - Shortcuts
-- VM
+
+Usage
+- Install:        git clone <repo-url> ~/.env   (the directory must be named .env)
+- Load profile:   echo 'source ~/.env/profile' >> ~/.zshrc && source ~/.zshrc
+- Reload:         source ~/.env/profile
+- Mac packages:   brew bundle --file ~/.env/mac-setup/Brewfile
+- Server setup:   sudo bash ~/.env/server_setup.sh   (Debian/Ubuntu)
+- Ruby gems:      cd ~/.env && bundle install
+- Jarvis help:    jarvis help
+- Bulk rename:    jarvis bulk_rename <prefix> *.png   (add -n to preview)
+- Port check:     jarvis telnet <host> <port>   (uses nc or telnet)
+- Network:        jarvis list_local_open_ports | jarvis list_foreign_connected_ips | jarvis scanip <host> (needs nmap) | jarvis scanwifi
+- SSH key:        jarvis gen_rsa_key [-e email] [-b 4096] [-f file]
+- Git shortcuts:  gss, gll, gap, gdiff, gdc, gco, ggpull, ggpush
+- Rails:          bx, bxs, bxc, bxg
+- Claude:         claude-work | claude-personal
+- Editor configs: conf/vimrc, conf/emacs.el, conf/redis.conf, conf/vscode/

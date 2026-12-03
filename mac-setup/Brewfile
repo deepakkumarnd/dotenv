@@ -2,6 +2,7 @@
 brew "fd"
 brew "herdr"
 brew "jq"
+brew "nmap"
 brew "just"
 brew "ripgrep"
 brew "rbenv"

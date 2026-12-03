@@ -17,7 +17,6 @@ export PATH=$PATH:$DOTENV_BASE_PATH/bin
 source $DOTENV_BASE_PATH/git
 source $DOTENV_BASE_PATH/shortcuts
 source $DOTENV_BASE_PATH/ruby
-source $DOTENV_BASE_PATH/net
 
 
 # shell prompt
@@ -54,3 +53,4 @@ fi
 
 alias claude-work='CLAUDE_CONFIG_DIR=$HOME/.claude command claude'
 alias claude-personal='CLAUDE_CONFIG_DIR=$HOME/.claude-personal command claude'
+
