@@ -9,6 +9,7 @@ Usage
 - Server setup:   sudo bash ~/.env/server_setup.sh   (Debian/Ubuntu)
 - Ruby gems:      cd ~/.env && bundle install
 - Jarvis help:    jarvis help
+- Completion:     jarvis <TAB> (zsh; completions/_jarvis, keep in sync with lib/jarvis.rb)
 - Bulk rename:    jarvis bulk_rename <prefix> *.png   (add -n to preview)
 - Port check:     jarvis telnet <host> <port>   (uses nc or telnet)
 - Network:        jarvis list_local_open_ports | jarvis list_foreign_connected_ips | jarvis scanip <host> (needs nmap) | jarvis scanwifi

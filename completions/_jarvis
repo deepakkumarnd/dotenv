@@ -1,0 +1,80 @@
+#compdef jarvis
+# Zsh completion for jarvis (bin/jarvis). Keep in sync with lib/jarvis.rb.
+
+_jarvis_servers() {
+  local config="${DOTENV_BASE_PATH:-$HOME/.env}/config.yml"
+  [[ -r $config ]] || return
+  local -a names
+  # Keys of the top-level `servers:` map, e.g. "  web1: 10.0.0.11" -> web1
+  names=(${(f)"$(awk '
+    /^servers:/ { in_servers = 1; next }
+    /^[^[:space:]#]/ { in_servers = 0 }
+    in_servers && /^[[:space:]]+[^[:space:]#][^:]*:/ {
+      sub(/^[[:space:]]+/, ""); sub(/:.*/, ""); print
+    }' "$config")"})
+  _describe 'server' names
+}
+
+_jarvis() {
+  local -a cmds
+  cmds=(
+    'hello:Say hello to Jarvis'
+    'servers:List servers'
+    'ssh:SSH to a server (default user: dev)'
+    'sftp:SFTP to a server (default user: dev)'
+    'start:Start a service (server, mongodb, redis, vm)'
+    'scan:Scan a host or subnet with nmap'
+    'list_local_open_ports:List local ports with open connections'
+    'list_foreign_connected_ips:List remote addresses this machine is connected to'
+    'scanip:Aggressive nmap scan of a host (nmap -A -Pn)'
+    'scanwifi:List nearby Wi-Fi networks'
+    'telnet:Check whether a TCP port on a host accepts connections'
+    'commits:View commit histogram by date'
+    'authors_commits:View commit histogram by author'
+    'key:Generate a random key'
+    'bulk_rename:Rename files in bulk to PREFIX + sequential number'
+    'gen_rsa_key:Generate a new RSA SSH key with ssh-keygen'
+    'help:Describe available commands or one specific command'
+  )
+
+  if (( CURRENT == 2 )); then
+    _describe 'jarvis command' cmds
+    return
+  fi
+
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+
+  case $cmd in
+    ssh|sftp)
+      _arguments '1:server:_jarvis_servers' '2:user:_users' ;;
+    start)
+      _arguments '1:service:(server mongodb redis vm tm)' ;;
+    scan)
+      _arguments '1:host:_hosts' '2:range' ;;
+    scanip)
+      _arguments '1:host:_hosts' '*:nmap argument' ;;
+    telnet)
+      _arguments \
+        '(-t --timeout)'{-t,--timeout}'[seconds to wait for a connection]:seconds' \
+        '1:host:_hosts' '2:port' ;;
+    key)
+      _arguments \
+        '(-l --length)'{-l,--length}'[length of the key]:length' \
+        '(-a --only-ascii --only_ascii)'{-a,--only-ascii}'[only ASCII letters, no digits]' \
+        '(-s --with-special-char --with_special_char)'{-s,--with-special-char}'[include special characters]' ;;
+    bulk_rename)
+      _arguments \
+        '(-n --dry-run --dry_run)'{-n,--dry-run}'[show renames without renaming]' \
+        '1:prefix' '*:file:_files' ;;
+    gen_rsa_key)
+      _arguments \
+        '(-e --email)'{-e,--email}'[email for the key comment]:email' \
+        '(-b --bits)'{-b,--bits}'[key size in bits]:bits:(2048 3072 4096)' \
+        '(-f --file)'{-f,--file}'[output key file]:file:_files' ;;
+    help)
+      _describe 'jarvis command' cmds ;;
+  esac
+}
+
+_jarvis "$@"

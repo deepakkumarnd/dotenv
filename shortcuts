@@ -17,6 +17,7 @@ fi
 
 
 alias k=kubectl
+fpath=($DOTENV_BASE_PATH/completions $fpath)
 autoload -Uz compinit
 compinit
 source <(kubectl completion zsh)
