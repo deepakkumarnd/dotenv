@@ -8,7 +8,7 @@ This repository records the tools and configuration needed to reproduce this Mac
 2. Install the packages in this repository:
 
    ```sh
-   brew bundle --file ./Brewfile
+   brew bundle --verbose --file ./Brewfile
    ```
 
 3. Review bundle
