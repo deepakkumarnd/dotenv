@@ -9,6 +9,7 @@ brew "rbenv"
 brew "tree"
 brew "git"
 brew "wget"
+brew "awscli"
 
 
 # Add graphical applications as casks, for example:
