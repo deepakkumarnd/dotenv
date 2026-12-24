@@ -11,6 +11,8 @@ alias pip="pip3"
 
 alias pg="sudo -u postgres psql"
 
+alias fd=fdfind
+
 if command -v codium >/dev/null 2>&1; then
   alias code='codium .'
 fi
@@ -22,3 +24,4 @@ autoload -Uz compinit
 compinit
 source <(kubectl completion zsh)
 compdef __start_kubectl k
+
